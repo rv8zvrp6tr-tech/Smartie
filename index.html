@@ -1,0 +1,2132 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0" />
+  <title>Smarti – Uni-Lern & Prüfungs-App</title>
+
+  <!-- PWA & Mobile App Meta-Tags für iPad, iPhone, Android & Desktop -->
+  <meta name="theme-color" content="#8B1E3F" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Smarti" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <link id="appleTouchIcon" rel="apple-touch-icon" href="" />
+  <link id="pwaManifestLink" rel="manifest" href="" />
+
+  <!-- Google Fonts: Plus Jakarta Sans (mit sauberem System-Fallback) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- PDF.js & Tesseract.js (optional mit Fallback bei Offline-Start) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js" defer></script>
+
+  <script>
+    if (window.tailwind) {
+      tailwind.config = {
+        theme: {
+          extend: {
+            fontFamily: {
+              sans: ['"Plus Jakarta Sans"', 'system-ui', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+            },
+            colors: {
+              canvas: '#FAF8F9',
+              ink: '#1F1B1D',
+              hairline: '#ECE7E9',
+              crimson: {
+                DEFAULT: '#8B1E3F',
+                hover: '#701631',
+              },
+              softpink: {
+                bg: '#FDF3F6',
+                border: '#F3D5DF',
+              },
+              babyblue: {
+                bg: '#F1F8FD',
+                border: '#CFE6F7',
+                text: '#2B6CB0',
+              },
+              apricot: {
+                bg: '#FFF8F0',
+                border: '#FADEC0',
+                text: '#B45309',
+              },
+            },
+          },
+        },
+      };
+    }
+  </script>
+
+  <style>
+    /* Fallback-Basis-Styling, falls Tailwind CDN offline verzögert lädt */
+    body {
+      background-color: #FAF8F9;
+      color: #1F1B1D;
+      font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+    }
+
+    /* Sanfte 3D-Flip-Animation für die Karteikarte */
+    .card-scene {
+      perspective: 1200px;
+    }
+    .card-object {
+      position: relative;
+      width: 100%;
+      min-height: 310px;
+      transform-style: preserve-3d;
+      transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .card-object.is-flipped {
+      transform: rotateY(180deg);
+    }
+    .card-face {
+      position: absolute;
+      inset: 0;
+      backface-visibility: hidden;
+      -webkit-backface-visibility: hidden;
+    }
+    .card-face-back {
+      transform: rotateY(180deg);
+    }
+
+    /* Ruhige Scrollbars */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #E2D8DC;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #8B1E3F;
+    }
+  </style>
+</head>
+<body class="bg-canvas text-ink antialiased min-h-screen flex flex-col selection:bg-softpink-bg selection:text-crimson">
+
+  <!-- Dezente Toast-Benachrichtigungen -->
+  <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none max-w-sm"></div>
+
+  <!-- =========================================================================
+       BESTÄTIGUNGSDIALOG (ersetzt confirm())
+       ========================================================================= -->
+  <div id="confirmModal" class="fixed inset-0 z-50 hidden bg-ink/30 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl border border-hairline shadow-xl max-w-md w-full p-6 space-y-4">
+      <h3 id="confirmModalTitle" class="text-lg font-bold text-ink">Wirklich löschen?</h3>
+      <p id="confirmModalText" class="text-sm text-slate-600 leading-relaxed">
+        Diese Aktion kann nicht rückgängig gemacht werden.
+      </p>
+      <div class="flex justify-end gap-2.5 pt-2">
+        <button type="button" onclick="closeConfirmModal()"
+          class="min-h-[44px] px-4 py-2.5 rounded-2xl border border-hairline bg-white hover:bg-canvas text-sm font-semibold text-ink transition">
+          Abbrechen
+        </button>
+        <button type="button" id="confirmModalActionBtn"
+          class="min-h-[44px] px-5 py-2.5 rounded-2xl bg-crimson hover:bg-crimson-hover text-white text-sm font-semibold transition">
+          Löschen
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       MODAL 1: NEUES FACH ANLEGEN
+       ========================================================================= -->
+  <div id="newSubjectModal" class="fixed inset-0 z-40 hidden bg-ink/30 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl border border-hairline shadow-xl max-w-lg w-full p-6 sm:p-7 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between pb-4 border-b border-hairline">
+        <h3 class="text-lg font-bold text-ink">Neues Fach anlegen</h3>
+        <button type="button" onclick="closeNewSubjectModal()"
+          class="min-h-[44px] min-w-[44px] rounded-2xl hover:bg-canvas text-slate-500 flex items-center justify-center text-lg">
+          ✕
+        </button>
+      </div>
+
+      <form id="newSubjectForm" class="space-y-4 pt-5">
+        <div>
+          <label for="subjNameInput" class="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
+            Fachname *
+          </label>
+          <input type="text" id="subjNameInput" required placeholder="z. B. Makroökonomie oder Organische Chemie"
+            class="w-full min-h-[46px] px-4 py-2.5 rounded-2xl border border-hairline bg-canvas/50 focus:bg-white focus:outline-none focus:border-crimson text-sm" />
+        </div>
+
+        <div>
+          <label for="subjDateInput" class="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
+            Prüfungstermin *
+          </label>
+          <input type="date" id="subjDateInput" required
+            class="w-full min-h-[46px] px-4 py-2.5 rounded-2xl border border-hairline bg-canvas/50 focus:bg-white focus:outline-none focus:border-crimson text-sm" />
+        </div>
+
+        <div>
+          <label for="subjDescInput" class="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
+            Kurze Beschreibung / Prüfungsschwerpunkte
+          </label>
+          <textarea id="subjDescInput" rows="3"
+            placeholder="z. B. Vorlesung Prof. Weber, Fokus auf Herleitungen, Fallstudien und Transferaufgaben..."
+            class="w-full px-4 py-3 rounded-2xl border border-hairline bg-canvas/50 focus:bg-white focus:outline-none focus:border-crimson text-sm"></textarea>
+        </div>
+
+        <div class="flex justify-end gap-2.5 pt-2">
+          <button type="button" onclick="closeNewSubjectModal()"
+            class="min-h-[44px] px-4 py-2.5 rounded-2xl border border-hairline text-sm font-semibold text-slate-600 hover:bg-canvas transition">
+            Abbrechen
+          </button>
+          <button type="submit"
+            class="min-h-[44px] px-5 py-2.5 rounded-2xl bg-crimson hover:bg-crimson-hover text-white text-sm font-semibold transition">
+            Fach erstellen
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       MODAL 2: + PDF / FOTO / STOFF HINZUFÜGEN
+       ========================================================================= -->
+  <div id="materialModal" class="fixed inset-0 z-40 hidden bg-ink/30 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl border border-hairline shadow-xl max-w-xl w-full p-6 sm:p-7 max-h-[90vh] overflow-y-auto space-y-5">
+      <div class="flex items-center justify-between pb-4 border-b border-hairline">
+        <div>
+          <h3 class="text-lg font-bold text-ink">PDF, Foto oder Stoff hinzufügen</h3>
+          <p id="materialModalSubtitle" class="text-xs text-slate-500 mt-0.5">Unterlagen für dein Fach hinterlegen & Aufgaben erstellen</p>
+        </div>
+        <button type="button" onclick="closeMaterialModal()"
+          class="min-h-[44px] min-w-[44px] rounded-2xl hover:bg-canvas text-slate-500 flex items-center justify-center text-lg">
+          ✕
+        </button>
+      </div>
+
+      <!-- Zwei ruhige Upload-Flächen -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <label class="min-h-[72px] p-4 rounded-2xl border border-dashed border-hairline hover:border-crimson bg-canvas/60 hover:bg-softpink-bg/40 cursor-pointer transition flex items-center gap-3">
+          <span class="w-10 h-10 rounded-xl bg-softpink-bg border border-softpink-border text-crimson flex items-center justify-center text-base shrink-0">
+            📄
+          </span>
+          <div class="min-w-0">
+            <div class="text-sm font-semibold text-ink">PDF hochladen</div>
+            <div class="text-xs text-slate-500 truncate">Skripte, Folien (.pdf)</div>
+          </div>
+          <input type="file" accept=".pdf,application/pdf" multiple onchange="handlePdfUpload(event)" class="hidden" />
+        </label>
+
+        <label class="min-h-[72px] p-4 rounded-2xl border border-dashed border-hairline hover:border-crimson bg-canvas/60 hover:bg-softpink-bg/40 cursor-pointer transition flex items-center gap-3">
+          <span class="w-10 h-10 rounded-xl bg-babyblue-bg border border-babyblue-border text-babyblue-text flex items-center justify-center text-base shrink-0">
+            📷
+          </span>
+          <div class="min-w-0">
+            <div class="text-sm font-semibold text-ink">Foto / Kamera</div>
+            <div class="text-xs text-slate-500 truncate">Mitschriften, Buchseiten</div>
+          </div>
+          <input type="file" accept="image/*" multiple onchange="handleImageUpload(event)" class="hidden" />
+        </label>
+      </div>
+
+      <!-- Fortschrittsanzeige beim Auslesen -->
+      <div id="uploadProgressBox" class="hidden rounded-2xl bg-babyblue-bg border border-babyblue-border p-3.5 space-y-2">
+        <div class="flex justify-between text-xs font-semibold text-babyblue-text">
+          <span id="uploadProgressLabel">Verarbeite Datei...</span>
+          <span id="uploadProgressPct">0 %</span>
+        </div>
+        <div class="w-full h-1.5 bg-white rounded-full overflow-hidden">
+          <div id="uploadProgressBar" class="h-full bg-crimson transition-all duration-200" style="width: 0%"></div>
+        </div>
+      </div>
+
+      <!-- Liste bereits hochgeladener Dateien in diesem Fach -->
+      <div id="modalMaterialsList" class="space-y-2"></div>
+
+      <!-- Optionales Textfeld für kopierte Notizen -->
+      <div>
+        <label for="materialTextInput" class="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
+          Zusätzlicher Text / Vorlesungsnotizen
+        </label>
+        <textarea id="materialTextInput" rows="4"
+          placeholder="Kopiere hier Absätze aus deinem Skript, Definitionen oder Stichpunkte hinein..."
+          class="w-full px-4 py-3 rounded-2xl border border-hairline bg-canvas/50 focus:bg-white focus:outline-none focus:border-crimson text-sm"></textarea>
+      </div>
+
+      <!-- Zwei klare Aktionsbuttons -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+        <button type="button" id="btnGenCardsFromModal" onclick="generateCardsFromModal()"
+          class="min-h-[48px] px-4 py-3 rounded-2xl bg-crimson hover:bg-crimson-hover text-white text-sm font-semibold transition flex items-center justify-center gap-2">
+          <span>Karteikarten daraus erstellen</span>
+        </button>
+        <button type="button" id="btnGenExamsFromModal" onclick="generateExamsFromModal()"
+          class="min-h-[48px] px-4 py-3 rounded-2xl bg-softpink-bg hover:bg-softpink-border/50 text-crimson border border-softpink-border text-sm font-semibold transition flex items-center justify-center gap-2">
+          <span>Prüfungsaufgaben daraus erstellen</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       MODAL 3: EINSTELLUNGEN & KI-KEY
+       ========================================================================= -->
+  <div id="settingsModal" class="fixed inset-0 z-40 hidden bg-ink/30 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl border border-hairline shadow-xl max-w-lg w-full p-6 sm:p-7 max-h-[90vh] overflow-y-auto space-y-6">
+      <div class="flex items-center justify-between pb-4 border-b border-hairline">
+        <h3 class="text-lg font-bold text-ink">Einstellungen & KI-Key</h3>
+        <button type="button" onclick="closeSettingsModal()"
+          class="min-h-[44px] min-w-[44px] rounded-2xl hover:bg-canvas text-slate-500 flex items-center justify-center text-lg">
+          ✕
+        </button>
+      </div>
+
+      <!-- Status-Box (Babyblau) -->
+      <div class="rounded-2xl bg-babyblue-bg border border-babyblue-border p-4 space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-bold uppercase tracking-wider text-babyblue-text">KI-Verbindungsstatus</span>
+          <span id="settingsAiStatusPill" class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-white text-babyblue-text border border-babyblue-border">
+            Kostenloser Offline-Basismodus
+          </span>
+        </div>
+        <p class="text-xs text-slate-600 leading-relaxed">
+          Mit einem kostenlosen <strong>Google Gemini API-Key</strong> (aistudio.google.com, inkl. Vision für Fotos) oder <strong>Groq API-Key</strong> erstellt Smarti individuelle Uni-Karten, bewertet Klausuren und liest handschriftliche Notizen. Der Schlüssel bleibt lokal auf deinem Gerät.
+        </p>
+      </div>
+
+      <!-- API-Key Eingabe -->
+      <div class="space-y-3">
+        <div>
+          <label for="settingsProviderSelect" class="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
+            KI-Anbieter
+          </label>
+          <select id="settingsProviderSelect"
+            class="w-full min-h-[46px] px-4 py-2.5 rounded-2xl border border-hairline bg-canvas/50 focus:bg-white focus:outline-none focus:border-crimson text-sm font-medium">
+            <option value="gemini">Google Gemini (Empfohlen · inkl. Foto-Vision)</option>
+            <option value="groq">Groq (Llama 3.3 70B · Schnellmodus)</option>
+          </select>
+        </div>
+
+        <div>
+          <label for="settingsApiKeyInput" class="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
+            API-Schlüssel (0 €)
+          </label>
+          <input type="password" id="settingsApiKeyInput" placeholder="AIza... oder gsk_..."
+            class="w-full min-h-[46px] px-4 py-2.5 rounded-2xl border border-hairline bg-canvas/50 focus:bg-white focus:outline-none focus:border-crimson text-sm" />
+        </div>
+
+        <button type="button" onclick="saveSettings()"
+          class="w-full min-h-[46px] px-5 py-2.5 rounded-2xl bg-crimson hover:bg-crimson-hover text-white text-sm font-semibold transition">
+          Einstellungen speichern
+        </button>
+      </div>
+
+      <!-- Export / Import für Gerätewechsel (iPad <-> iPhone <-> Laptop) -->
+      <div class="pt-4 border-t border-hairline space-y-3">
+        <div>
+          <h4 class="text-sm font-bold text-ink">Lerndaten sichern & übertragen</h4>
+          <p class="text-xs text-slate-500 mt-0.5 leading-relaxed">
+            Exportiere deine Fächer, Karten und Klausuren als JSON-Datei, um sie per AirDrop, iCloud oder E-Mail auf ein anderes Gerät zu übertragen.
+          </p>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <button type="button" onclick="exportBackupJson()"
+            class="min-h-[44px] px-4 py-2.5 rounded-2xl border border-hairline bg-canvas hover:bg-softpink-bg/40 text-ink text-xs font-semibold transition">
+            Daten exportieren (.json)
+          </button>
+          <label class="min-h-[44px] px-4 py-2.5 rounded-2xl border border-hairline bg-canvas hover:bg-softpink-bg/40 text-ink text-xs font-semibold transition flex items-center justify-center cursor-pointer">
+            Daten importieren (.json)
+            <input type="file" accept=".json" onchange="importBackupJson(event)" class="hidden" />
+          </label>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       ANSICHT 1: STARTSEITE ("MEINE FÄCHER")
+       ========================================================================= -->
+  <div id="homeView" class="flex-1 flex flex-col">
+    <!-- Minimalistischer Header -->
+    <header class="bg-white border-b border-hairline sticky top-0 z-30">
+      <div class="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+        <!-- Links: Dezentes Smarti-Logo -->
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-2xl bg-softpink-bg border border-softpink-border flex items-center justify-center shrink-0">
+            <svg viewBox="0 0 48 48" class="w-7 h-7" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+              <circle cx="17" cy="17" r="8.5" fill="#8B1E3F" />
+              <circle cx="31" cy="17" r="8.5" fill="#A7D8F5" />
+              <circle cx="17" cy="31" r="8.5" fill="#F4A2B8" />
+              <circle cx="31" cy="31" r="8.5" fill="#FFBA7A" />
+            </svg>
+          </div>
+          <span class="text-xl font-extrabold tracking-tight text-ink">Smarti</span>
+        </div>
+
+        <!-- Rechts: Genau zwei ruhige Buttons -->
+        <div class="flex items-center gap-2.5">
+          <button type="button" onclick="openNewSubjectModal()"
+            class="min-h-[44px] px-4 py-2 rounded-2xl bg-crimson hover:bg-crimson-hover text-white text-sm font-semibold transition">
+            + Neues Fach
+          </button>
+          <button type="button" onclick="openSettingsModal()" aria-label="Einstellungen"
+            class="min-h-[44px] px-3.5 py-2 rounded-2xl border border-hairline bg-white hover:bg-canvas text-ink text-sm font-semibold transition flex items-center gap-2">
+            <svg class="w-4 h-4 text-slate-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="3"></circle>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+            </svg>
+            <span class="hidden sm:inline">Einstellungen</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Hauptbereich Startseite -->
+    <main class="max-w-5xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-10 flex-1 space-y-6">
+      <!-- Dezenter Hinweis-Banner für Beispieldaten -->
+      <div id="demoBanner" class="hidden rounded-2xl bg-softpink-bg border border-softpink-border px-4 py-3.5 flex flex-wrap items-center justify-between gap-3">
+        <p class="text-xs sm:text-sm text-ink">
+          Aktuell sind zwei Uni-Beispielfächer zum Ausprobieren geladen.
+        </p>
+        <button type="button" onclick="confirmRemoveDemoSubjects()"
+          class="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-white hover:bg-canvas border border-softpink-border text-xs font-semibold text-crimson transition">
+          Beispielfächer entfernen
+        </button>
+      </div>
+
+      <!-- Überschrift -->
+      <div class="flex items-center justify-between">
+        <h1 class="text-2xl font-bold tracking-tight text-ink">Meine Fächer</h1>
+      </div>
+
+      <!-- Ruhiges Karten-Raster (2 Spalten auf iPad/Desktop, 1 Spalte auf Smartphone) -->
+      <div id="subjectsGrid" class="grid grid-cols-1 md:grid-cols-2 gap-5">
+        <!-- Dynamische Fach-Karten -->
+      </div>
+
+      <!-- Freundlicher Leer-Zustand bei 0 Fächern -->
+      <div id="emptySubjectsState" class="hidden bg-white rounded-3xl border border-hairline p-10 sm:p-14 text-center space-y-5 max-w-xl mx-auto my-8">
+        <div class="w-16 h-16 mx-auto rounded-2xl bg-softpink-bg border border-softpink-border flex items-center justify-center">
+          <svg viewBox="0 0 48 48" class="w-9 h-9" xmlns="http://www.w3.org/2000/svg">
+            <circle cx="17" cy="17" r="8" fill="#8B1E3F" />
+            <circle cx="31" cy="17" r="8" fill="#A7D8F5" />
+            <circle cx="17" cy="31" r="8" fill="#F4A2B8" />
+            <circle cx="31" cy="31" r="8" fill="#FFBA7A" />
+          </svg>
+        </div>
+        <div class="space-y-2">
+          <h2 class="text-xl font-bold text-ink">Noch keine Fächer vorhanden</h2>
+          <p class="text-sm text-slate-500 leading-relaxed">
+            Lege dein erstes Prüfungsfach an, lade deine Skripte oder Fotos hoch und bereite dich in Ruhe auf deine Klausur vor.
+          </p>
+        </div>
+        <div class="pt-1">
+          <button type="button" onclick="openNewSubjectModal()"
+            class="min-h-[48px] px-6 py-3 rounded-2xl bg-crimson hover:bg-crimson-hover text-white text-sm font-semibold transition">
+            + Erstes Fach anlegen
+          </button>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- =========================================================================
+       ANSICHT 2: LERN-ANSICHT (FOKUS-MODUS IM GEWÄHLTEN FACH)
+       ========================================================================= -->
+  <div id="studyView" class="hidden flex-1 flex flex-col">
+    <!-- Ruhige obere Leiste -->
+    <header class="bg-white border-b border-hairline sticky top-0 z-30">
+      <div class="max-w-4xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-2">
+        <button type="button" onclick="exitStudyView()"
+          class="min-h-[44px] px-3 py-2 rounded-2xl hover:bg-canvas text-sm font-semibold text-slate-600 hover:text-ink transition flex items-center gap-1.5 shrink-0">
+          <span>←</span>
+          <span>Alle Fächer</span>
+        </button>
+
+        <h1 id="studySubjectTitle" class="text-base sm:text-lg font-bold text-ink truncate text-center px-2">
+          Fachname
+        </h1>
+
+        <button type="button" onclick="openMaterialModal()"
+          class="min-h-[44px] px-3.5 py-2 rounded-2xl bg-softpink-bg hover:bg-softpink-border/50 text-crimson border border-softpink-border text-xs sm:text-sm font-semibold transition shrink-0">
+          + PDF / Foto / Stoff
+        </button>
+      </div>
+    </header>
+
+    <!-- Hauptbereich Fokus-Modus -->
+    <main class="max-w-4xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 flex-1 flex flex-col gap-6">
+
+      <!-- Segmented Control (genau 3 ruhige Bereiche) -->
+      <div class="bg-white p-1.5 rounded-2xl border border-hairline grid grid-cols-3 gap-1.5 max-w-xl w-full mx-auto">
+        <button type="button" id="seg-btn-cards" onclick="switchStudyTab('cards')"
+          class="seg-btn min-h-[44px] px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold transition bg-crimson text-white">
+          Karteikarten
+        </button>
+        <button type="button" id="seg-btn-exams" onclick="switchStudyTab('exams')"
+          class="seg-btn min-h-[44px] px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold transition text-slate-600 hover:text-ink">
+          Probe-Prüfung
+        </button>
+        <button type="button" id="seg-btn-tutor" onclick="switchStudyTab('tutor')"
+          class="seg-btn min-h-[44px] px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold transition text-slate-600 hover:text-ink">
+          Fach-Tutor
+        </button>
+      </div>
+
+      <!-- ---------------------------------------------------------------------
+           TAB 1: KARTEIKARTEN (REINER FOKUS)
+           --------------------------------------------------------------------- -->
+      <section id="study-tab-cards" class="study-panel flex-1 flex flex-col items-center justify-center space-y-5">
+        <!-- Dezente Positionsanzeige -->
+        <div class="w-full max-w-[640px] flex items-center justify-between text-xs font-medium text-slate-500 px-1">
+          <span id="cardCounterText">Karte 1 von 5</span>
+          <span id="cardStatusText">Bereit zum Lernen</span>
+        </div>
+
+        <!-- Eine einzige große, weiße Karteikarte in der Mitte -->
+        <div class="card-scene w-full max-w-[640px]">
+          <div id="flashcardObject" onclick="flipFlashcard()" class="card-object cursor-pointer select-none">
+            <!-- Vorderseite -->
+            <div class="card-face bg-white rounded-3xl border border-hairline shadow-sm p-7 sm:p-10 flex flex-col justify-between">
+              <div class="flex items-center justify-between text-xs font-medium text-slate-400">
+                <span>Frage / Begriff</span>
+                <span>Antippen zum Umdrehen</span>
+              </div>
+
+              <div class="my-auto py-6 text-center">
+                <p id="cardFrontDisplay" class="text-lg sm:text-2xl font-bold text-ink leading-snug">
+                  Lade Karteikarte...
+                </p>
+              </div>
+
+              <div class="text-center text-xs text-slate-400">
+                Versuche erst selbst die Antwort zu formulieren
+              </div>
+            </div>
+
+            <!-- Rückseite -->
+            <div class="card-face card-face-back bg-white rounded-3xl border-2 border-softpink-border shadow-sm p-7 sm:p-10 flex flex-col justify-between">
+              <div class="flex items-center justify-between text-xs font-medium text-crimson">
+                <span>Antwort / Definition</span>
+                <span>Antippen für Vorderseite</span>
+              </div>
+
+              <div class="my-auto py-4 overflow-y-auto max-h-[210px] text-center">
+                <p id="cardBackDisplay" class="text-base sm:text-lg text-ink leading-relaxed font-medium">
+                  Definition...
+                </p>
+              </div>
+
+              <div class="flex justify-center pt-2">
+                <button type="button" onclick="event.stopPropagation(); requestCardAiExplanation()"
+                  class="min-h-[40px] px-4 py-2 rounded-xl bg-babyblue-bg hover:bg-babyblue-border/50 text-babyblue-text border border-babyblue-border text-xs font-semibold transition">
+                  KI-Erklärung
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Ruhige Babyblau-Box für KI-Erklärung / Eselsbrücke (nur bei Klick sichtbar) -->
+        <div id="cardAiExplanationBox" class="hidden w-full max-w-[640px] rounded-2xl bg-babyblue-bg border border-babyblue-border p-5 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold uppercase tracking-wider text-babyblue-text">KI-Erklärung & Eselsbrücke</span>
+            <button type="button" onclick="document.getElementById('cardAiExplanationBox').classList.add('hidden')"
+              class="text-xs font-semibold text-babyblue-text hover:underline">
+              Ausblenden
+            </button>
+          </div>
+          <div id="cardAiExplanationContent" class="text-sm text-ink leading-relaxed"></div>
+        </div>
+
+        <!-- Nur 3 klare Bewertungsbuttons -->
+        <div class="w-full max-w-[640px] grid grid-cols-3 gap-3">
+          <button type="button" onclick="rateCurrentCard('again')"
+            class="min-h-[52px] px-3 py-3 rounded-2xl bg-softpink-bg hover:bg-softpink-border/60 text-crimson border border-softpink-border text-sm font-semibold transition">
+            Nochmal
+          </button>
+          <button type="button" onclick="rateCurrentCard('unsure')"
+            class="min-h-[52px] px-3 py-3 rounded-2xl bg-apricot-bg hover:bg-apricot-border/60 text-apricot-text border border-apricot-border text-sm font-semibold transition">
+            Unsicher
+          </button>
+          <button type="button" onclick="rateCurrentCard('known')"
+            class="min-h-[52px] px-3 py-3 rounded-2xl bg-crimson hover:bg-crimson-hover text-white text-sm font-semibold transition">
+            Gewusst
+          </button>
+        </div>
+      </section>
+
+      <!-- ---------------------------------------------------------------------
+           TAB 2: PROBE-PRÜFUNG (RUHIGES KLAUSURBLATT-DESIGN)
+           --------------------------------------------------------------------- -->
+      <section id="study-tab-exams" class="study-panel hidden space-y-5 max-w-3xl w-full mx-auto">
+        <!-- Ruhiges Klausurblatt -->
+        <div class="bg-white rounded-3xl border border-hairline p-6 sm:p-8 space-y-6">
+          <!-- Kopfzeile mit Punkteangabe und optionalem Timer -->
+          <div class="flex flex-wrap items-center justify-between gap-3 pb-5 border-b border-hairline">
+            <div class="space-y-1">
+              <div class="flex flex-wrap items-center gap-2">
+                <span id="examNumberBadge" class="text-xs font-semibold text-slate-500">Prüfungsaufgabe 1 von 1</span>
+                <span class="text-slate-300">•</span>
+                <span id="examPointsDisplay" class="text-xs font-semibold text-crimson">15 Punkte</span>
+              </div>
+              <h2 id="examTitleDisplay" class="text-lg sm:text-xl font-bold text-ink">Klausuraufgabe</h2>
+            </div>
+
+            <!-- Optional zuschaltbarer Klausur-Timer (Apricot) -->
+            <div class="flex items-center gap-2">
+              <button type="button" id="toggleTimerVisibilityBtn" onclick="toggleExamTimerArea()"
+                class="min-h-[44px] px-3.5 py-2 rounded-2xl bg-apricot-bg border border-apricot-border text-apricot-text text-xs font-semibold transition">
+                Timer einblenden
+              </button>
+              <div id="examTimerControls" class="hidden items-center gap-2 bg-apricot-bg border border-apricot-border rounded-2xl px-3 py-1.5">
+                <span id="examTimerClock" class="font-mono text-sm font-bold text-apricot-text px-1">20:00</span>
+                <button type="button" id="examTimerStartBtn" onclick="startOrPauseTimer()"
+                  class="min-h-[36px] px-3 py-1 rounded-xl bg-white border border-apricot-border text-apricot-text text-xs font-semibold">
+                  Start
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Aufgabenstellung -->
+          <div class="space-y-2">
+            <div class="text-xs font-semibold uppercase tracking-wider text-slate-400">Aufgabenstellung</div>
+            <p id="examPromptDisplay" class="text-sm sm:text-base text-ink leading-relaxed whitespace-pre-line"></p>
+          </div>
+
+          <!-- Großes Eingabefeld für die eigene Antwort -->
+          <div class="space-y-2">
+            <label for="examAnswerInput" class="block text-xs font-semibold uppercase tracking-wider text-slate-400">
+              Deine Ausarbeitung
+            </label>
+            <textarea id="examAnswerInput" rows="7"
+              placeholder="Formuliere deine Lösung strukturiert aus (Definition, Herleitung bzw. Subsumtion, klares Ergebnis)..."
+              class="w-full p-4 rounded-2xl border border-hairline bg-canvas/40 focus:bg-white focus:outline-none focus:border-crimson text-sm sm:text-base text-ink leading-relaxed"></textarea>
+          </div>
+
+          <!-- Aktionsbuttons -->
+          <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <button type="button" id="gradeAnswerBtn" onclick="evaluateExamAnswer()"
+              class="min-h-[48px] px-6 py-3 rounded-2xl bg-crimson hover:bg-crimson-hover text-white text-sm font-semibold transition">
+              Antwort bewerten
+            </button>
+
+            <button type="button" id="nextExamBtn" onclick="nextOrGenerateExamTask()"
+              class="min-h-[48px] px-5 py-3 rounded-2xl border border-hairline bg-white hover:bg-canvas text-ink text-sm font-semibold transition">
+              Nächste Prüfungsaufgabe
+            </button>
+          </div>
+        </div>
+
+        <!-- Bewertungs-Feedback in sanftem Babyblau -->
+        <div id="examFeedbackCard" class="hidden rounded-3xl bg-babyblue-bg border border-babyblue-border p-6 sm:p-7 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-babyblue-border">
+            <span class="text-xs font-bold uppercase tracking-wider text-babyblue-text">Auswertung & Erwartungshorizont</span>
+            <span id="examScoreBadge" class="px-3.5 py-1 rounded-full bg-white border border-babyblue-border text-babyblue-text text-sm font-bold">
+              12 / 15 Punkte
+            </span>
+          </div>
+
+          <div id="examFeedbackText" class="text-sm text-ink leading-relaxed space-y-2"></div>
+
+          <!-- Aufklappbare Musterlösung -->
+          <details class="bg-white rounded-2xl border border-babyblue-border p-4">
+            <summary class="text-sm font-semibold text-babyblue-text cursor-pointer select-none">
+              Musterlösung anzeigen
+            </summary>
+            <div id="examModelSolutionDisplay" class="mt-3 pt-3 border-t border-hairline text-sm text-ink leading-relaxed whitespace-pre-line"></div>
+          </details>
+        </div>
+      </section>
+
+      <!-- ---------------------------------------------------------------------
+           TAB 3: FACH-TUTOR (AUFGERÄUMTER CHAT)
+           --------------------------------------------------------------------- -->
+      <section id="study-tab-tutor" class="study-panel hidden max-w-3xl w-full mx-auto">
+        <div class="bg-white rounded-3xl border border-hairline flex flex-col h-[560px]">
+          <!-- Dezenter Tutor-Header -->
+          <div class="px-5 py-4 border-b border-hairline flex items-center justify-between gap-2">
+            <div>
+              <h2 id="tutorHeaderTitle" class="text-sm font-bold text-ink">Fach-Tutor</h2>
+              <p id="tutorKnowledgeSub" class="text-xs text-slate-500">Greift auf deine Karteikarten und hochgeladenen Unterlagen zu</p>
+            </div>
+            <button type="button" onclick="resetTutorMessages()"
+              class="min-h-[38px] px-3 py-1.5 rounded-xl border border-hairline text-xs font-semibold text-slate-500 hover:text-ink hover:bg-canvas transition">
+              Verlauf löschen
+            </button>
+          </div>
+
+          <!-- 3 kurze Schnellstart-Vorschläge -->
+          <div class="px-5 py-3 bg-canvas/60 border-b border-hairline flex items-center gap-2 overflow-x-auto">
+            <button type="button" onclick="triggerTutorQuickPrompt('Erkläre mir das wichtigste Konzept')"
+              class="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-babyblue-bg border border-babyblue-border text-babyblue-text text-xs font-semibold shrink-0 hover:opacity-90 transition">
+              Erkläre mir das wichtigste Konzept
+            </button>
+            <button type="button" onclick="triggerTutorQuickPrompt('Frage mich mündlich ab')"
+              class="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-babyblue-bg border border-babyblue-border text-babyblue-text text-xs font-semibold shrink-0 hover:opacity-90 transition">
+              Frage mich mündlich ab
+            </button>
+            <button type="button" onclick="triggerTutorQuickPrompt('Typische Klausurfallen')"
+              class="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-babyblue-bg border border-babyblue-border text-babyblue-text text-xs font-semibold shrink-0 hover:opacity-90 transition">
+              Typische Klausurfallen
+            </button>
+          </div>
+
+          <!-- Chat-Nachrichten -->
+          <div id="tutorMessagesContainer" class="flex-1 overflow-y-auto p-5 space-y-4">
+            <!-- Dynamische Nachrichten -->
+          </div>
+
+          <!-- Eingabefeld -->
+          <form onsubmit="submitTutorMessage(event)" class="p-3.5 border-t border-hairline flex items-center gap-2.5">
+            <input type="text" id="tutorMessageInput" required
+              placeholder="Stelle eine Frage zum Fach oder zu deinen Unterlagen..."
+              class="flex-1 min-h-[46px] px-4 py-2.5 rounded-2xl border border-hairline bg-canvas/50 focus:bg-white focus:outline-none focus:border-crimson text-sm" />
+            <button type="submit" id="tutorSendButton"
+              class="min-h-[46px] px-5 py-2.5 rounded-2xl bg-crimson hover:bg-crimson-hover text-white text-sm font-semibold transition shrink-0">
+              Senden
+            </button>
+          </form>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <script>
+    /**
+     * ============================================================================
+     * INITIALISIERUNG: PDF.JS WORKER & PWA-MANIFEST / APPLE-TOUCH-ICON
+     * ============================================================================
+     */
+    window.addEventListener('DOMContentLoaded', () => {
+      if (window.pdfjsLib) {
+        pdfjsLib.GlobalWorkerOptions.workerSrc =
+          'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+      }
+      setupPwaIconAndManifest();
+      renderApp();
+    });
+
+    function setupPwaIconAndManifest() {
+      // Dezentes Smarti-Emblem mit vier Schokolinsen auf reinem Weiß
+      const svgIcon = `
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+          <rect width="512" height="512" rx="112" fill="#FFFFFF"/>
+          <circle cx="182" cy="182" r="88" fill="#8B1E3F"/>
+          <circle cx="330" cy="182" r="88" fill="#A7D8F5"/>
+          <circle cx="182" cy="330" r="88" fill="#F4A2B8"/>
+          <circle cx="330" cy="330" r="88" fill="#FFBA7A"/>
+        </svg>
+      `.trim();
+
+      const dataUrl = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgIcon);
+      const appleIcon = document.getElementById('appleTouchIcon');
+      if (appleIcon) appleIcon.href = dataUrl;
+
+      try {
+        const manifest = {
+          name: 'Smarti – Uni-Lern & Prüfungs-App',
+          short_name: 'Smarti',
+          start_url: '.',
+          display: 'standalone',
+          background_color: '#FAF8F9',
+          theme_color: '#8B1E3F',
+          icons: [
+            {
+              src: dataUrl,
+              sizes: '512x512',
+              type: 'image/svg+xml',
+              purpose: 'any maskable',
+            },
+          ],
+        };
+        const blob = new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' });
+        const manifestLink = document.getElementById('pwaManifestLink');
+        if (manifestLink) manifestLink.href = URL.createObjectURL(blob);
+      } catch (e) {
+        // Ignorieren, falls Browser Blob-Manifeste einschränkt
+      }
+    }
+
+    /**
+     * ============================================================================
+     * DATENMODELL & 2 REALISTISCHE UNI-BEISPIELFÄCHER
+     * ============================================================================
+     */
+    const STORAGE_KEY = 'smarti_clean_v1';
+
+    function getFutureIsoDate(daysAhead) {
+      const d = new Date();
+      d.setDate(d.getDate() + daysAhead);
+      return d.toISOString().split('T')[0];
+    }
+
+    function createExampleSubjects() {
+      return [
+        {
+          id: 'subj-mikro',
+          isExample: true,
+          name: 'Mikroökonomie',
+          examDate: getFutureIsoDate(14),
+          description: 'Haushaltstheorie, Produktions- und Kostentheorie, Monopol- und Oligopolmärkte.',
+          materials: [], // { id, type: 'pdf'|'image', name, text, dataUrl, mimeType }
+          cards: [
+            {
+              id: 'c-m1',
+              front: 'Was besagt das 2. Gossensche Gesetz im Haushaltsoptimum?',
+              back: 'Ein Haushalt maximiert seinen Nutzen bei gegebenem Budget genau dann, wenn der Grenznutzen des letzten ausgegebenen Euros bei allen Gütern gleich hoch ist: MU₁ / p₁ = MU₂ / p₂. Geometrisch berührt die Budgetgerade die höchstmögliche Indifferenzkurve (GRS = p₁ / p₂).',
+              explanation:
+                'Stell dir vor, du hast noch 1 € übrig: Du gibst ihn für das Gut aus, das dir pro Euro am meisten zusätzlichen Nutzen bringt – so lange, bis beide Güter pro Euro exakt gleich viel Zufriedenheit stiften.',
+              status: 'new', // 'new' | 'unsure' | 'known'
+              intervalDays: 0,
+            },
+            {
+              id: 'c-m2',
+              front: 'Wie unterscheiden sich Substitutionseffekt und Einkommenseffekt nach Slutsky?',
+              back: 'Nach Slutsky wird zunächst die Kaufkraft für das ursprüngliche Güterbündel bei neuen Preisen konstant gehalten (gedrehte Budgetgerade durch den alten Optimalpunkt). Die Bewegung zum hypothetischen Bündel ist der Substitutionseffekt, der Rest zum neuen Optimum der Einkommenseffekt.',
+              explanation:
+                'Slutsky fragt: „Wie viel würdest du kaufen, wenn wir dir nach einer Preissenkung genau so viel Geld wegnehmen, dass du dir deinen alten Warenkorb gerade noch leisten könntest?“',
+              status: 'known',
+              intervalDays: 4,
+            },
+            {
+              id: 'c-m3',
+              front: 'Warum produziert ein Monopolist im Gewinnmaximum niemals im unelastischen Bereich der Nachfrage?',
+              back: 'Nach der Amoroso-Robinson-Relation gilt MR = p · (1 + 1/ε). Ist |ε| < 1 (unelastisch), wird der Grenzerlös MR negativ. Da Grenzkosten MC > 0 sind, kann MR = MC nur im elastischen Bereich (|ε| > 1) erfüllt sein.',
+              explanation:
+                'Im unelastischen Bereich würde eine Preiserhöhung den Umsatz steigern und gleichzeitig durch geringere Menge Kosten sparen – der Gewinn ließe sich also sofort weiter erhöhen.',
+              status: 'new',
+              intervalDays: 0,
+            },
+          ],
+          exams: [
+            {
+              id: 'ex-m1',
+              title: 'Haushaltsoptimum & Slutsky-Zerlegung (Cobb-Douglas)',
+              points: 15,
+              minutes: 20,
+              prompt:
+                'Ein Haushalt besitzt die Nutzenfunktion U(x₁, x₂) = x₁^0,5 · x₂^0,5 und ein Einkommen von m = 120 €. Die Ausgangspreise betragen p₁ = 4 € und p₂ = 3 €.\n\na) Berechnen Sie das optimale Güterbündel (x₁*, x₂*) mithilfe der Tangentialbedingung. (6 Punkte)\nb) Der Preis von Gut 1 sinkt auf p₁\' = 2 €. Bestimmen Sie das neue Optimum sowie den Substitutionseffekt (SE) und Einkommenseffekt (EE) nach Slutsky. (9 Punkte)',
+              keywords: ['grs', '15', '20', '30', 'slutsky', '90', '22,5', '7,5'],
+              modelSolution:
+                'a) Tangentialbedingung: GRS = x₂ / x₁ = p₁ / p₂ = 4/3 ⇒ x₂ = (4/3)x₁.\nEinsetzen in Budgetgerade 4x₁ + 3x₂ = 120: 8x₁ = 120 ⇒ x₁* = 15 und x₂* = 20.\n\nb) Neues Optimum bei p₁\' = 2 €: 2x₁ + 3x₂ = 120 und x₂ = (2/3)x₁ ⇒ 4x₁ = 120 ⇒ x₁** = 30, x₂** = 20.\nSlutsky-Einkommen für altes Bündel (15, 20): m\' = 2·15 + 3·20 = 90 €.\nHypothetische Nachfrage: x₁^s = 0,5 · (90 / 2) = 22,5.\nSubstitutionseffekt (SE): 22,5 − 15 = +7,5.\nEinkommenseffekt (EE): 30 − 22,5 = +7,5.',
+              userAnswer: '',
+            },
+          ],
+          chatHistory: [
+            {
+              role: 'assistant',
+              text: 'Hallo in **Mikroökonomie**! Ich kenne deine Karteikarten und alle Unterlagen, die du hier hochlädst. Womit möchtest du starten?',
+            },
+          ],
+        },
+        {
+          id: 'subj-bgb',
+          isExample: true,
+          name: 'BGB Allgemeiner Teil',
+          examDate: getFutureIsoDate(21),
+          description: 'Willenserklärungen, Vertragsschluss, Anfechtung (§§ 119 ff. BGB) und Stellvertretung.',
+          materials: [],
+          cards: [
+            {
+              id: 'c-b1',
+              front: 'Worin unterscheiden sich Trennungsprinzip und Abstraktionsprinzip?',
+              back: 'Das Trennungsprinzip besagt, dass Verpflichtungsgeschäft (z. B. Kaufvertrag, § 433 BGB) und Verfügungsgeschäft (z. B. Übereignung, § 929 S. 1 BGB) zwei getrennte Rechtsgeschäfte sind. Das Abstraktionsprinzip besagt, dass das Verfügungsgeschäft in seiner Wirksamkeit unabhängig vom Verpflichtungsgeschäft ist.',
+              explanation:
+                'Auch wenn ein Kaufvertrag später angefochten wird, bleibt das Eigentum an der Sache zunächst beim Käufer und muss über § 812 BGB zurückgefordert werden.',
+              status: 'known',
+              intervalDays: 4,
+            },
+            {
+              id: 'c-b2',
+              front: 'Wann geht eine Willenserklärung unter Abwesenden nach § 130 Abs. 1 S. 1 BGB zu?',
+              back: 'Sobald sie derart in den Machtbereich des Empfängers gelangt ist, dass unter normalen Umständen mit der Kenntnisnahme zu rechnen ist. Auf das tatsächliche Lesen kommt es nicht an.',
+              explanation:
+                'Wird ein Brief vormittags in den Hausbriefkasten geworfen, ist er zugegangen – selbst wenn der Empfänger erst am nächsten Tag hineinschaut.',
+              status: 'new',
+              intervalDays: 0,
+            },
+          ],
+          exams: [
+            {
+              id: 'ex-b1',
+              title: 'Gutachtenfall: Anfechtung eines Zahlendrehers (§§ 119, 121, 142 BGB)',
+              points: 16,
+              minutes: 25,
+              prompt:
+                'Student S bestellt per E-Mail bei Online-Händler H ein Tablet für 799 €. Durch einen Zahlendreher im Warenwirtschaftssystem bestätigt H den Preis automatisch mit 79 €. Zwei Tage später bemerkt H den Fehler vor dem Versand und schreibt S sofort: „Hiermit fechte ich den Vertrag wegen meines Tippfehlers an.“\n\nPrüfen Sie gutachterlich, ob S gegen H einen Anspruch auf Übergabe und Übereignung des Tablets aus § 433 Abs. 1 S. 1 BGB hat.',
+              keywords: ['433', 'angebot', 'annahme', '119', 'erklärungsirrtum', '121', 'unverzüglich', '142', 'nichtig'],
+              modelSolution:
+                'Obersatz: S könnte gegen H einen Anspruch auf Übergabe und Übereignung des Tablets aus § 433 Abs. 1 S. 1 BGB haben.\n\n1. Anspruch entstanden: Ein Kaufvertrag kam durch Angebot des S und Bestätigungs-E-Mail des H (§§ 145, 147 BGB) zustande.\n\n2. Anspruch erloschen durch Anfechtung (§ 142 Abs. 1 BGB):\na) Anfechtungserklärung (§ 143 Abs. 1 BGB) liegt in der E-Mail des H.\nb) Anfechtungsgrund ist ein Erklärungsirrtum nach § 119 Abs. 1 Alt. 2 BGB (unbewusstes Auseinanderfallen von Wille 799 € und Erklärung 79 €).\nc) Die Anfechtung erfolgte sofort nach Entdeckung und damit unverzüglich (§ 121 Abs. 1 BGB).\n\nErgebnis: Der Kaufvertrag ist ex tunc nichtig (§ 142 Abs. 1 BGB). S hat keinen Anspruch aus § 433 Abs. 1 S. 1 BGB.',
+              userAnswer: '',
+            },
+          ],
+          chatHistory: [
+            {
+              role: 'assistant',
+              text: 'Willkommen im **BGB Allgemeiner Teil**! Ich helfe dir bei Gutachtenaufbau, Definitionen und deinen hochgeladenen Fall-Unterlagen.',
+            },
+          ],
+        },
+      ];
+    }
+
+    function loadAppState() {
+      try {
+        const saved = localStorage.getItem(STORAGE_KEY);
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (parsed && Array.isArray(parsed.subjects)) {
+            parsed.subjects.forEach((s) => {
+              if (!Array.isArray(s.materials)) s.materials = [];
+              if (!Array.isArray(s.cards)) s.cards = [];
+              if (!Array.isArray(s.exams)) s.exams = [];
+              if (!Array.isArray(s.chatHistory)) s.chatHistory = [];
+            });
+            return {
+              apiProvider: parsed.apiProvider || 'gemini',
+              apiKey: parsed.apiKey || '',
+              subjects: parsed.subjects,
+            };
+          }
+        }
+      } catch (e) {
+        console.warn('Fehler beim Laden des Speicherstands:', e);
+      }
+      return {
+        apiProvider: 'gemini',
+        apiKey: '',
+        subjects: createExampleSubjects(),
+      };
+    }
+
+    // Globaler Anwendungszustand
+    let appState = loadAppState();
+    let activeSubjectId = null; // null = Startseite ("Meine Fächer"), string = Lern-Ansicht
+    let activeStudyTab = 'cards'; // 'cards' | 'exams' | 'tutor'
+    let currentCardIndex = 0;
+    let isCardFlipped = false;
+    let currentExamIndex = 0;
+    let timerInterval = null;
+    let timerSecondsLeft = 1200;
+    let isTimerRunning = false;
+
+    function saveAppState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+      } catch (e) {
+        showToast('Speicher fast voll – entferne ggf. ältere Fotos.', 'warning');
+      }
+    }
+
+    function getActiveSubject() {
+      if (!activeSubjectId) return null;
+      return appState.subjects.find((s) => s.id === activeSubjectId) || null;
+    }
+
+    function calculateDaysUntil(dateStr) {
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      const target = new Date(dateStr + 'T00:00:00');
+      const diff = target - today;
+      return Math.max(0, Math.ceil(diff / (1000 * 60 * 60 * 24)));
+    }
+
+    function formatCountdownText(days) {
+      if (days === 0) return 'Heute Prüfung';
+      if (days === 1) return 'In 1 Tag';
+      return `In ${days} Tagen`;
+    }
+
+    function showToast(message, tone = 'info') {
+      const container = document.getElementById('toastContainer');
+      const el = document.createElement('div');
+      const styleMap = {
+        success: 'bg-white text-crimson border-softpink-border',
+        warning: 'bg-apricot-bg text-apricot-text border-apricot-border',
+        info: 'bg-babyblue-bg text-babyblue-text border-babyblue-border',
+      };
+      el.className = `pointer-events-auto px-4 py-3 rounded-2xl border shadow-md text-xs sm:text-sm font-semibold transition-opacity duration-300 ${
+        styleMap[tone] || styleMap.info
+      }`;
+      el.textContent = message;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        setTimeout(() => el.remove(), 300);
+      }, 3200);
+    }
+
+    /**
+     * ============================================================================
+     * HAUPT-RENDERING (STARTSEITE VS. LERN-ANSICHT)
+     * ============================================================================
+     */
+    function renderApp() {
+      const subj = getActiveSubject();
+      const homeView = document.getElementById('homeView');
+      const studyView = document.getElementById('studyView');
+
+      if (!subj) {
+        homeView.classList.remove('hidden');
+        studyView.classList.add('hidden');
+        renderHomeView();
+      } else {
+        homeView.classList.add('hidden');
+        studyView.classList.remove('hidden');
+        renderStudyView();
+      }
+    }
+
+    /**
+     * ============================================================================
+     * ANSICHT 1: STARTSEITE ("MEINE FÄCHER")
+     * ============================================================================
+     */
+    function renderHomeView() {
+      const banner = document.getElementById('demoBanner');
+      const hasExamples = appState.subjects.some((s) => s.isExample);
+      banner.classList.toggle('hidden', !hasExamples);
+
+      const grid = document.getElementById('subjectsGrid');
+      const emptyState = document.getElementById('emptySubjectsState');
+      grid.innerHTML = '';
+
+      if (appState.subjects.length === 0) {
+        grid.classList.add('hidden');
+        emptyState.classList.remove('hidden');
+        return;
+      }
+
+      grid.classList.remove('hidden');
+      emptyState.classList.add('hidden');
+
+      appState.subjects.forEach((subj) => {
+        const days = calculateDaysUntil(subj.examDate);
+        const totalCards = subj.cards.length;
+        const learnedCards = subj.cards.filter((c) => c.status === 'known').length;
+        const pct = totalCards > 0 ? Math.round((learnedCards / totalCards) * 100) : 0;
+
+        const card = document.createElement('div');
+        card.className = 'bg-white rounded-3xl border border-hairline p-6 flex flex-col justify-between gap-5 transition hover:border-softpink-border';
+
+        card.innerHTML = `
+          <div class="space-y-4">
+            <div class="flex items-start justify-between gap-3">
+              <h2 class="text-lg sm:text-xl font-bold text-ink leading-snug">${escapeHtml(subj.name)}</h2>
+              <!-- Direkt anklickbares Apricot-Countdown-Badge zum Ändern des Datums -->
+              <label class="relative inline-flex items-center px-3 py-1.5 rounded-xl bg-apricot-bg border border-apricot-border text-apricot-text text-xs font-semibold cursor-pointer shrink-0 hover:opacity-90 transition" title="Prüfungstermin ändern">
+                <span>${formatCountdownText(days)}</span>
+                <input type="date" value="${subj.examDate}" onchange="updateSubjectExamDate('${subj.id}', this.value)"
+                  class="absolute inset-0 opacity-0 cursor-pointer w-full h-full" />
+              </label>
+            </div>
+
+            ${
+              subj.description
+                ? `<p class="text-xs sm:text-sm text-slate-500 line-clamp-2 leading-relaxed">${escapeHtml(subj.description)}</p>`
+                : ''
+            }
+
+            <!-- Ruhiger Fortschrittsbalken -->
+            <div class="space-y-1.5 pt-1">
+              <div class="flex justify-between text-xs font-medium text-slate-500">
+                <span>${learnedCards} von ${totalCards} Karten gelernt</span>
+                <span>${pct} %</span>
+              </div>
+              <div class="w-full h-2 bg-canvas rounded-full overflow-hidden border border-hairline">
+                <div class="h-full bg-crimson rounded-full transition-all duration-300" style="width: ${pct}%"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-2.5 pt-2">
+            <button type="button" onclick="openStudyView('${subj.id}')"
+              class="flex-1 min-h-[46px] px-4 py-2.5 rounded-2xl bg-crimson hover:bg-crimson-hover text-white text-sm font-semibold transition">
+              Lernen öffnen
+            </button>
+            <button type="button" onclick="confirmDeleteSubject('${subj.id}')" aria-label="Fach löschen" title="Fach löschen"
+              class="min-h-[46px] min-w-[46px] rounded-2xl border border-hairline bg-white hover:bg-softpink-bg hover:border-softpink-border text-slate-500 hover:text-crimson flex items-center justify-center transition">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="3 6 5 6 21 6"></polyline>
+                <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+              </svg>
+            </button>
+          </div>
+        `;
+        grid.appendChild(card);
+      });
+    }
+
+    function updateSubjectExamDate(subjectId, newDate) {
+      if (!newDate) return;
+      const subj = appState.subjects.find((s) => s.id === subjectId);
+      if (!subj) return;
+      subj.examDate = newDate;
+      saveAppState();
+      renderHomeView();
+      showToast('Prüfungstermin aktualisiert.', 'success');
+    }
+
+    function confirmDeleteSubject(subjectId) {
+      const subj = appState.subjects.find((s) => s.id === subjectId);
+      if (!subj) return;
+      openConfirmDialog(
+        'Fach löschen?',
+        `Möchtest du „${subj.name}“ inklusive aller Karteikarten, Prüfungsaufgaben und Unterlagen wirklich entfernen?`,
+        'Fach löschen',
+        () => {
+          appState.subjects = appState.subjects.filter((s) => s.id !== subjectId);
+          if (activeSubjectId === subjectId) activeSubjectId = null;
+          saveAppState();
+          renderApp();
+          showToast(`„${subj.name}“ wurde gelöscht.`, 'info');
+        }
+      );
+    }
+
+    function confirmRemoveDemoSubjects() {
+      openConfirmDialog(
+        'Beispielfächer entfernen?',
+        'Die vorbefüllten Beispielfächer werden gelöscht. Deine selbst angelegten Fächer bleiben erhalten.',
+        'Beispielfächer entfernen',
+        () => {
+          appState.subjects = appState.subjects.filter((s) => !s.isExample);
+          saveAppState();
+          renderApp();
+          showToast('Beispielfächer wurden entfernt.', 'success');
+        }
+      );
+    }
+
+    /**
+     * ============================================================================
+     * ANSICHT 2: LERN-ANSICHT (FOKUS-MODUS)
+     * ============================================================================
+     */
+    function openStudyView(subjectId) {
+      activeSubjectId = subjectId;
+      activeStudyTab = 'cards';
+      currentCardIndex = 0;
+      isCardFlipped = false;
+      currentExamIndex = 0;
+      stopAndResetTimer();
+      document.getElementById('cardAiExplanationBox').classList.add('hidden');
+      document.getElementById('examFeedbackCard').classList.add('hidden');
+      renderApp();
+    }
+
+    function exitStudyView() {
+      stopAndResetTimer();
+      activeSubjectId = null;
+      renderApp();
+    }
+
+    function renderStudyView() {
+      const subj = getActiveSubject();
+      if (!subj) return;
+
+      document.getElementById('studySubjectTitle').textContent = subj.name;
+      switchStudyTab(activeStudyTab);
+    }
+
+    function switchStudyTab(tabName) {
+      activeStudyTab = tabName;
+
+      document.querySelectorAll('.study-panel').forEach((panel) => panel.classList.add('hidden'));
+      document.getElementById(`study-tab-${tabName}`).classList.remove('hidden');
+
+      document.querySelectorAll('.seg-btn').forEach((btn) => {
+        btn.classList.remove('bg-crimson', 'text-white');
+        btn.classList.add('text-slate-600', 'hover:text-ink');
+      });
+      const activeBtn = document.getElementById(`seg-btn-${tabName}`);
+      activeBtn.classList.remove('text-slate-600', 'hover:text-ink');
+      activeBtn.classList.add('bg-crimson', 'text-white');
+
+      if (tabName === 'cards') renderFlashcardsPanel();
+      if (tabName === 'exams') renderExamsPanel();
+      if (tabName === 'tutor') renderTutorPanel();
+    }
+
+    /**
+     * ============================================================================
+     * TAB 1: KARTEIKARTEN (FOKUS-MODUS)
+     * ============================================================================
+     */
+    function renderFlashcardsPanel() {
+      const subj = getActiveSubject();
+      if (!subj) return;
+
+      if (subj.cards.length === 0) {
+        document.getElementById('cardCounterText').textContent = '0 Karten';
+        document.getElementById('cardStatusText').textContent = '';
+        document.getElementById('cardFrontDisplay').textContent =
+          'Noch keine Karteikarten vorhanden. Tippe oben rechts auf „+ PDF / Foto / Stoff“, um Karten zu erstellen.';
+        document.getElementById('cardBackDisplay').textContent =
+          'Lade ein Vorlesungs-PDF, ein Foto deiner Mitschriften oder einen Text hoch.';
+        return;
+      }
+
+      if (currentCardIndex >= subj.cards.length) currentCardIndex = 0;
+      const card = subj.cards[currentCardIndex];
+
+      const cardObj = document.getElementById('flashcardObject');
+      cardObj.classList.toggle('is-flipped', isCardFlipped);
+
+      document.getElementById('cardCounterText').textContent = `Karte ${currentCardIndex + 1} von ${subj.cards.length}`;
+      const statusLabels = {
+        new: 'Neu',
+        unsure: 'Wiederholen (+1 Tag)',
+        known: 'Gewusst ✓',
+      };
+      document.getElementById('cardStatusText').textContent = statusLabels[card.status] || 'Neu';
+
+      document.getElementById('cardFrontDisplay').textContent = card.front;
+      document.getElementById('cardBackDisplay').textContent = card.back;
+    }
+
+    function flipFlashcard() {
+      isCardFlipped = !isCardFlipped;
+      document.getElementById('flashcardObject').classList.toggle('is-flipped', isCardFlipped);
+    }
+
+    function rateCurrentCard(rating) {
+      const subj = getActiveSubject();
+      if (!subj || subj.cards.length === 0) return;
+
+      const card = subj.cards[currentCardIndex];
+      if (rating === 'again') {
+        card.status = 'new';
+        card.intervalDays = 0;
+      } else if (rating === 'unsure') {
+        card.status = 'unsure';
+        card.intervalDays = 1;
+      } else if (rating === 'known') {
+        card.status = 'known';
+        card.intervalDays = Math.max(3, (card.intervalDays || 1) * 2);
+      }
+
+      saveAppState();
+
+      // Nächste Karte anzeigen
+      currentCardIndex = (currentCardIndex + 1) % subj.cards.length;
+      isCardFlipped = false;
+      document.getElementById('cardAiExplanationBox').classList.add('hidden');
+      renderFlashcardsPanel();
+    }
+
+    async function requestCardAiExplanation() {
+      const subj = getActiveSubject();
+      if (!subj || subj.cards.length === 0) return;
+
+      const card = subj.cards[currentCardIndex];
+      const box = document.getElementById('cardAiExplanationBox');
+      const content = document.getElementById('cardAiExplanationContent');
+
+      box.classList.remove('hidden');
+      content.textContent = 'Formuliere eine verständliche Erklärung...';
+
+      const prompt = `Erkläre diese Karteikarte aus dem Uni-Fach "${subj.name}" in 3 ruhigen, leicht verständlichen Sätzen mit einer konkreten Eselsbrücke:\nFrage: ${card.front}\nAntwort: ${card.back}`;
+      const fallback =
+        card.explanation ||
+        `Merke dir bei „${card.front}“ zuerst die Kernaussage: ${card.back} Verknüpfe den Begriff am besten mit einem konkreten Beispiel aus der Vorlesung.`;
+
+      const reply = await queryAiWithFallback(prompt, subj, fallback, []);
+      content.innerHTML = formatCleanText(reply);
+    }
+
+    /**
+     * ============================================================================
+     * TAB 2: PROBE-PRÜFUNG (KLAUSURBLATT)
+     * ============================================================================
+     */
+    function renderExamsPanel() {
+      const subj = getActiveSubject();
+      if (!subj) return;
+
+      if (subj.exams.length === 0) {
+        document.getElementById('examNumberBadge').textContent = '0 Prüfungsaufgaben';
+        document.getElementById('examPointsDisplay').textContent = '';
+        document.getElementById('examTitleDisplay').textContent = 'Noch keine Prüfungsaufgabe';
+        document.getElementById('examPromptDisplay').textContent =
+          'Tippe oben rechts auf „+ PDF / Foto / Stoff“ oder unten auf „Nächste Prüfungsaufgabe“, um eine Klausuraufgabe auf Universitätsniveau zu erstellen.';
+        return;
+      }
+
+      if (currentExamIndex >= subj.exams.length) currentExamIndex = 0;
+      const exam = subj.exams[currentExamIndex];
+
+      document.getElementById('examNumberBadge').textContent = `Prüfungsaufgabe ${currentExamIndex + 1} von ${subj.exams.length}`;
+      document.getElementById('examPointsDisplay').textContent = `${exam.points || 15} Punkte`;
+      document.getElementById('examTitleDisplay').textContent = exam.title;
+      document.getElementById('examPromptDisplay').textContent = exam.prompt;
+      document.getElementById('examAnswerInput').value = exam.userAnswer || '';
+
+      if (!isTimerRunning) {
+        timerSecondsLeft = (exam.minutes || 20) * 60;
+        updateTimerClockDisplay();
+      }
+    }
+
+    function toggleExamTimerArea() {
+      const controls = document.getElementById('examTimerControls');
+      const toggleBtn = document.getElementById('toggleTimerVisibilityBtn');
+      const isHidden = controls.classList.contains('hidden');
+
+      if (isHidden) {
+        controls.classList.remove('hidden');
+        controls.classList.add('flex');
+        toggleBtn.classList.add('hidden');
+      }
+    }
+
+    function startOrPauseTimer() {
+      const btn = document.getElementById('examTimerStartBtn');
+      if (isTimerRunning) {
+        clearInterval(timerInterval);
+        isTimerRunning = false;
+        btn.textContent = 'Weiter';
+      } else {
+        isTimerRunning = true;
+        btn.textContent = 'Pause';
+        timerInterval = setInterval(() => {
+          if (timerSecondsLeft > 0) {
+            timerSecondsLeft--;
+            updateTimerClockDisplay();
+          } else {
+            clearInterval(timerInterval);
+            isTimerRunning = false;
+            btn.textContent = 'Fertig';
+            showToast('Klausurzeit abgelaufen.', 'warning');
+          }
+        }, 1000);
+      }
+    }
+
+    function stopAndResetTimer() {
+      clearInterval(timerInterval);
+      isTimerRunning = false;
+      const subj = getActiveSubject();
+      const exam = subj && subj.exams[currentExamIndex];
+      timerSecondsLeft = ((exam && exam.minutes) || 20) * 60;
+      const startBtn = document.getElementById('examTimerStartBtn');
+      if (startBtn) startBtn.textContent = 'Start';
+      updateTimerClockDisplay();
+    }
+
+    function updateTimerClockDisplay() {
+      const m = String(Math.floor(timerSecondsLeft / 60)).padStart(2, '0');
+      const s = String(timerSecondsLeft % 60).padStart(2, '0');
+      const el = document.getElementById('examTimerClock');
+      if (el) el.textContent = `${m}:${s}`;
+    }
+
+    async function evaluateExamAnswer() {
+      const subj = getActiveSubject();
+      if (!subj || subj.exams.length === 0) return;
+
+      const exam = subj.exams[currentExamIndex];
+      const answer = document.getElementById('examAnswerInput').value.trim();
+
+      if (answer.length < 15) {
+        showToast('Bitte schreibe zuerst eine kurze Lösung in das Antwortfeld.', 'warning');
+        return;
+      }
+
+      exam.userAnswer = answer;
+      saveAppState();
+
+      const btn = document.getElementById('gradeAnswerBtn');
+      btn.disabled = true;
+      btn.textContent = 'Bewerte Antwort...';
+
+      const maxPts = exam.points || 15;
+      const lower = answer.toLowerCase();
+      const keywords = exam.keywords || [];
+      let hits = 0;
+      keywords.forEach((kw) => {
+        if (lower.includes(kw.toLowerCase())) hits++;
+      });
+
+      const kwScore = keywords.length > 0 ? hits / keywords.length : 0.65;
+      const lengthBonus = Math.min(0.25, answer.length / 750);
+      const pts = Math.max(2, Math.min(maxPts, Math.round((kwScore * 0.75 + lengthBonus) * maxPts)));
+
+      const aiPrompt = `Bewerte als Universitätsprüfer im Fach "${subj.name}" diese studentische Klausurlösung (0 bis ${maxPts} Punkte).\nAufgabe: ${exam.prompt}\nMusterlösung: ${exam.modelSolution}\nAntwort: ${answer}\nGib ein ruhiges, präzises Feedback in 3 Sätzen zu gelungenen Punkten und fehlenden Schritten.`;
+      const fallbackFeedback = `Du hast zentrale Gedanken bereits strukturiert aufgegriffen (${pts} von ${maxPts} Punkten). Achte in der Prüfung darauf, jede Definition oder Formel zunächst allgemein zu nennen und dann schrittweise auf den konkreten Sachverhalt anzuwenden. Vergleiche deine Ausarbeitung jetzt mit der Musterlösung unten.`;
+
+      const feedback = await queryAiWithFallback(aiPrompt, subj, fallbackFeedback, []);
+
+      document.getElementById('examScoreBadge').textContent = `${pts} / ${maxPts} Punkte`;
+      document.getElementById('examFeedbackText').innerHTML = formatCleanText(feedback);
+      document.getElementById('examModelSolutionDisplay').textContent = exam.modelSolution;
+
+      const card = document.getElementById('examFeedbackCard');
+      card.classList.remove('hidden');
+      card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+
+      btn.disabled = false;
+      btn.textContent = 'Antwort bewerten';
+    }
+
+    async function nextOrGenerateExamTask() {
+      const subj = getActiveSubject();
+      if (!subj) return;
+
+      document.getElementById('examFeedbackCard').classList.add('hidden');
+
+      // Wenn es weitere ungelöste Aufgaben gibt, zunächst durchblättern
+      if (currentExamIndex + 1 < subj.exams.length) {
+        currentExamIndex++;
+        stopAndResetTimer();
+        renderExamsPanel();
+        return;
+      }
+
+      // Sonst eine neue Klausuraufgabe aus dem hinterlegten Stoff generieren
+      const btn = document.getElementById('nextExamBtn');
+      btn.disabled = true;
+      btn.textContent = 'Erstelle neue Aufgabe...';
+
+      await createExamTaskFromSubjectMaterials(subj, '');
+
+      btn.disabled = false;
+      btn.textContent = 'Nächste Prüfungsaufgabe';
+      currentExamIndex = subj.exams.length - 1;
+      stopAndResetTimer();
+      renderExamsPanel();
+      showToast('Neue Prüfungsaufgabe bereit.', 'success');
+    }
+
+    /**
+     * ============================================================================
+     * TAB 3: FACH-TUTOR
+     * ============================================================================
+     */
+    function renderTutorPanel() {
+      const subj = getActiveSubject();
+      if (!subj) return;
+
+      document.getElementById('tutorHeaderTitle').textContent = `Fach-Tutor · ${subj.name}`;
+      const matCount = subj.materials.length;
+      document.getElementById('tutorKnowledgeSub').textContent =
+        matCount > 0
+          ? `Kennt deine ${subj.cards.length} Karteikarten und ${matCount} hochgeladene Unterlage(n)`
+          : `Kennt deine ${subj.cards.length} Karteikarten und Prüfungsschwerpunkte`;
+
+      const container = document.getElementById('tutorMessagesContainer');
+      container.innerHTML = '';
+
+      subj.chatHistory.forEach((msg) => {
+        const isUser = msg.role === 'user';
+        const row = document.createElement('div');
+        row.className = `flex ${isUser ? 'justify-end' : 'justify-start'}`;
+
+        const bubble = document.createElement('div');
+        bubble.className = isUser
+          ? 'max-w-[85%] rounded-2xl rounded-br-sm px-4 py-3 bg-crimson text-white text-sm leading-relaxed'
+          : 'max-w-[88%] rounded-2xl rounded-bl-sm px-4 py-3 bg-babyblue-bg border border-babyblue-border text-ink text-sm leading-relaxed';
+
+        bubble.innerHTML = formatCleanText(msg.text);
+        row.appendChild(bubble);
+        container.appendChild(row);
+      });
+
+      container.scrollTop = container.scrollHeight;
+    }
+
+    function triggerTutorQuickPrompt(text) {
+      document.getElementById('tutorMessageInput').value = text;
+      submitTutorMessage(new Event('submit'));
+    }
+
+    async function submitTutorMessage(e) {
+      e.preventDefault();
+      const subj = getActiveSubject();
+      if (!subj) return;
+
+      const input = document.getElementById('tutorMessageInput');
+      const text = input.value.trim();
+      if (!text) return;
+
+      subj.chatHistory.push({ role: 'user', text });
+      input.value = '';
+      renderTutorPanel();
+
+      const btn = document.getElementById('tutorSendButton');
+      btn.disabled = true;
+      btn.textContent = '...';
+
+      const cardsSummary = subj.cards.map((c) => `- ${c.front}: ${c.back}`).join('\n');
+      const { combinedText, images } = getSubjectMaterialsPayload(subj, '');
+      const materialPart = combinedText ? `\nHochgeladene Unterlagen:\n${combinedText.slice(0, 9000)}` : '';
+
+      const prompt = `Du bist der Universitäts-Fachtutor für "${subj.name}".
+Schwerpunkte: ${subj.description || 'Allgemeine Universitätsklausur'}
+Karteikarten des Fachs:
+${cardsSummary}
+${materialPart}
+
+Frage des Studierenden: "${text}"
+Antworte klar, strukturiert, akademisch fundiert und freundlich auf Deutsch.`;
+
+      const fallback = buildOfflineTutorAnswer(text, subj, combinedText);
+      const reply = await queryAiWithFallback(prompt, subj, fallback, images);
+
+      subj.chatHistory.push({ role: 'assistant', text: reply });
+      saveAppState();
+
+      btn.disabled = false;
+      btn.textContent = 'Senden';
+      renderTutorPanel();
+    }
+
+    function buildOfflineTutorAnswer(query, subj, combinedText) {
+      const q = query.toLowerCase();
+      const sampleCard = subj.cards[0];
+
+      if (q.includes('wichtigste konzept')) {
+        return sampleCard
+          ? `Ein zentrales Kernkonzept in **${subj.name}** ist:\n\n**${sampleCard.front}**\n${sampleCard.back}\n\nWenn du dieses Prinzip sicher herleiten und anwenden kannst, hast du schon eine starke Basis für die Klausur.`
+          : `Für **${subj.name}** solltest du zunächst die zentralen Definitionen und deren Voraussetzungen sauber abgrenzen.`;
+      }
+
+      if (q.includes('mündlich')) {
+        return sampleCard
+          ? `Gerne! Hier ist deine erste mündliche Prüfungsfrage in **${subj.name}**:\n\n**Frage:** ${sampleCard.front}\n\nAntworte mir hier in deinen eigenen Worten – ich gebe dir direkt Rückmeldung dazu.`
+          : `Erkläre mir in drei Sätzen die wichtigsten Grundlagen von **${subj.name}**.`;
+      }
+
+      if (q.includes('fallen') || q.includes('klausurfallen')) {
+        return `**Typische Klausurfallen in ${subj.name}:**\n\n1. **Unsaubere Definitionen:** Prüfer achten stark auf präzise Fachbegriffe statt umgangssprachlicher Umschreibungen.\n2. **Übersprungene Zwischenschritte:** Schreibe immer erst die allgemeine Regel oder Formel auf, bevor du einsetzt.\n3. **Fehlender Bezug zum Sachverhalt:** Verknüpfe dein Wissen immer direkt mit der konkreten Fragestellung.`;
+      }
+
+      if (combinedText) {
+        return `Bezogen auf deine hochgeladenen Unterlagen in **${subj.name}**:\n\n${combinedText
+          .replace(/--- Seite \d+ ---/g, ' ')
+          .trim()
+          .slice(0, 320)}...\n\nMöchtest du, dass ich daraus gezielte Prüfungsfragen stelle?`;
+      }
+
+      return sampleCard
+        ? `Zu deiner Frage in **${subj.name}** passt besonders folgendes Kernwissen:\n\n**${sampleCard.front}**\n${sampleCard.back}`
+        : `Ich unterstütze dich gerne in **${subj.name}**. Hinterlege oben rechts unter „+ PDF / Foto / Stoff“ deine Skriptseiten oder stelle mir eine konkrete Fachfrage.`;
+    }
+
+    function resetTutorMessages() {
+      const subj = getActiveSubject();
+      if (!subj) return;
+      subj.chatHistory = [
+        {
+          role: 'assistant',
+          text: `Chat für **${subj.name}** geleert. Wie kann ich dir beim Lernen helfen?`,
+        },
+      ];
+      saveAppState();
+      renderTutorPanel();
+    }
+
+    /**
+     * ============================================================================
+     * MODAL: + PDF / FOTO / STOFF HOCHLADEN & VERARBEITEN
+     * ============================================================================
+     */
+    function openMaterialModal() {
+      const subj = getActiveSubject();
+      if (!subj) return;
+      document.getElementById('materialModalSubtitle').textContent = `Unterlagen für „${subj.name}“`;
+      document.getElementById('uploadProgressBox').classList.add('hidden');
+      renderModalMaterialsList();
+      document.getElementById('materialModal').classList.remove('hidden');
+    }
+
+    function closeMaterialModal() {
+      document.getElementById('materialModal').classList.add('hidden');
+    }
+
+    function renderModalMaterialsList() {
+      const subj = getActiveSubject();
+      const container = document.getElementById('modalMaterialsList');
+      container.innerHTML = '';
+      if (!subj || subj.materials.length === 0) return;
+
+      subj.materials.forEach((mat) => {
+        const row = document.createElement('div');
+        row.className = 'flex items-center justify-between gap-3 p-3 rounded-2xl bg-canvas border border-hairline text-xs';
+        row.innerHTML = `
+          <div class="flex items-center gap-2.5 min-w-0">
+            <span class="text-base shrink-0">${mat.type === 'pdf' ? '📄' : '📷'}</span>
+            <div class="min-w-0">
+              <div class="font-semibold text-ink truncate">${escapeHtml(mat.name)}</div>
+              <div class="text-slate-500">${
+                mat.type === 'pdf'
+                  ? `${mat.pages || 1} Seite(n) ausgelesen`
+                  : mat.text
+                  ? 'Foto + Texterkennung bereit'
+                  : 'Foto bereit (Vision)'
+              }</div>
+            </div>
+          </div>
+          <button type="button" onclick="deleteSubjectMaterial('${mat.id}')"
+            class="min-h-[36px] px-2.5 py-1 rounded-xl hover:bg-softpink-bg text-slate-500 hover:text-crimson font-semibold shrink-0">
+            Entfernen
+          </button>
+        `;
+        container.appendChild(row);
+      });
+    }
+
+    function deleteSubjectMaterial(matId) {
+      const subj = getActiveSubject();
+      if (!subj) return;
+      subj.materials = subj.materials.filter((m) => m.id !== matId);
+      saveAppState();
+      renderModalMaterialsList();
+      if (activeStudyTab === 'tutor') renderTutorPanel();
+    }
+
+    async function handlePdfUpload(event) {
+      const files = Array.from(event.target.files || []);
+      event.target.value = '';
+      const subj = getActiveSubject();
+      if (!files.length || !subj) return;
+
+      if (!window.pdfjsLib) {
+        showToast('PDF-Reader lädt noch oder ist offline nicht verfügbar.', 'warning');
+        return;
+      }
+
+      const box = document.getElementById('uploadProgressBox');
+      const label = document.getElementById('uploadProgressLabel');
+      const pctEl = document.getElementById('uploadProgressPct');
+      const bar = document.getElementById('uploadProgressBar');
+      box.classList.remove('hidden');
+
+      for (const file of files) {
+        try {
+          label.textContent = `Lese ${file.name}...`;
+          pctEl.textContent = '10 %';
+          bar.style.width = '10%';
+
+          const buffer = await file.arrayBuffer();
+          const pdf = await pdfjsLib.getDocument({ data: buffer }).promise;
+          const numPages = pdf.numPages;
+          let text = '';
+
+          for (let p = 1; p <= numPages; p++) {
+            const pct = Math.round((p / numPages) * 100);
+            label.textContent = `${file.name} (Seite ${p}/${numPages})`;
+            pctEl.textContent = `${pct} %`;
+            bar.style.width = `${pct}%`;
+
+            const page = await pdf.getPage(p);
+            const content = await page.getTextContent();
+            text += `\n--- Seite ${p} ---\n` + content.items.map((it) => it.str).join(' ');
+          }
+
+          subj.materials.push({
+            id: 'mat-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+            type: 'pdf',
+            name: file.name,
+            pages: numPages,
+            text: text.trim().slice(0, 35000),
+          });
+          showToast(`PDF „${file.name}“ hinzugefügt.`, 'success');
+        } catch (err) {
+          showToast(`PDF „${file.name}“ konnte nicht gelesen werden.`, 'warning');
+        }
+      }
+
+      setTimeout(() => box.classList.add('hidden'), 500);
+      saveAppState();
+      renderModalMaterialsList();
+    }
+
+    async function handleImageUpload(event) {
+      const files = Array.from(event.target.files || []);
+      event.target.value = '';
+      const subj = getActiveSubject();
+      if (!files.length || !subj) return;
+
+      const hasGemini = Boolean(appState.apiKey && appState.apiKey.trim().length > 8 && appState.apiProvider === 'gemini');
+      const box = document.getElementById('uploadProgressBox');
+      const label = document.getElementById('uploadProgressLabel');
+      const pctEl = document.getElementById('uploadProgressPct');
+      const bar = document.getElementById('uploadProgressBar');
+      box.classList.remove('hidden');
+
+      for (const file of files) {
+        try {
+          label.textContent = `Bereite Foto vor: ${file.name}...`;
+          pctEl.textContent = '25 %';
+          bar.style.width = '25%';
+
+          const dataUrl = await resizeImageToDataUrl(file, 1200, 0.8);
+          let ocrText = '';
+
+          if (!hasGemini && window.Tesseract) {
+            label.textContent = `Erkenne Text auf Foto: ${file.name}...`;
+            const res = await Tesseract.recognize(dataUrl, 'deu+eng', {
+              logger: (m) => {
+                if (m.status === 'recognizing text' && typeof m.progress === 'number') {
+                  const pct = Math.max(30, Math.round(30 + m.progress * 70));
+                  pctEl.textContent = `${pct} %`;
+                  bar.style.width = `${pct}%`;
+                }
+              },
+            });
+            ocrText = (res?.data?.text || '').trim();
+          } else {
+            pctEl.textContent = '100 %';
+            bar.style.width = '100%';
+          }
+
+          subj.materials.push({
+            id: 'img-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+            type: 'image',
+            name: file.name || 'Foto.jpg',
+            dataUrl,
+            mimeType: 'image/jpeg',
+            text: ocrText,
+          });
+          showToast(`Foto „${file.name}“ hinzugefügt.`, 'success');
+        } catch (err) {
+          showToast(`Foto „${file.name}“ konnte nicht verarbeitet werden.`, 'warning');
+        }
+      }
+
+      setTimeout(() => box.classList.add('hidden'), 500);
+      saveAppState();
+      renderModalMaterialsList();
+    }
+
+    function resizeImageToDataUrl(file, maxWidth, quality) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          const img = new Image();
+          img.onload = () => {
+            let w = img.width;
+            let h = img.height;
+            if (w > maxWidth) {
+              h = Math.round((h * maxWidth) / w);
+              w = maxWidth;
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(0, 0, w, h);
+            ctx.drawImage(img, 0, 0, w, h);
+            resolve(canvas.toDataURL('image/jpeg', quality));
+          };
+          img.onerror = reject;
+          img.src = e.target.result;
+        };
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+    }
+
+    function getSubjectMaterialsPayload(subj, extraText) {
+      const pdfTexts = subj.materials
+        .filter((m) => m.type === 'pdf' && m.text)
+        .map((m) => `[PDF: ${m.name}]\n${m.text}`)
+        .join('\n\n');
+      const imgTexts = subj.materials
+        .filter((m) => m.type === 'image' && m.text)
+        .map((m) => `[Foto: ${m.name}]\n${m.text}`)
+        .join('\n\n');
+      const images = subj.materials.filter((m) => m.type === 'image' && m.dataUrl);
+      const combinedText = [extraText, pdfTexts, imgTexts].filter(Boolean).join('\n\n').trim();
+      return { combinedText, images };
+    }
+
+    async function generateCardsFromModal() {
+      const subj = getActiveSubject();
+      if (!subj) return;
+
+      const extraText = document.getElementById('materialTextInput').value.trim();
+      const { combinedText, images } = getSubjectMaterialsPayload(subj, extraText);
+
+      if (!combinedText && images.length === 0) {
+        showToast('Bitte lade zuerst eine PDF, ein Foto oder füge Text ein.', 'warning');
+        return;
+      }
+
+      const btn = document.getElementById('btnGenCardsFromModal');
+      btn.disabled = true;
+      btn.textContent = 'Erstelle Karteikarten...';
+
+      const prompt = `Erstelle aus diesen Unterlagen für das Uni-Fach "${subj.name}" genau 3 präzise Karteikarten im validen JSON-Format [{"front":"...","back":"...","explanation":"..."}]. Antworte NUR mit dem JSON-Array:\n\n${combinedText.slice(0, 14000)}`;
+
+      const sentences = (combinedText || `Kerninhalte aus den hochgeladenen Fotos zu ${subj.name}`)
+        .replace(/--- Seite \d+ ---/g, ' ')
+        .split(/[.!?\n]+/)
+        .map((s) => s.trim())
+        .filter((s) => s.length > 20);
+
+      const fallbackCards = [
+        {
+          front: `Erläutere den Kerngedanken aus deinen Unterlagen: „${(sentences[0] || subj.name).slice(0, 68)}...“`,
+          back: (sentences[0] || `Zentrale Definition aus deinen Unterlagen in ${subj.name}.`) + '.',
+          explanation: 'Direkt aus deinem hochgeladenen Lernmaterial übernommen.',
+        },
+        {
+          front: `Welche weiterführende Regel oder Bedingung ergibt sich im Fach "${subj.name}"?`,
+          back: (sentences[1] || `Wichtige Voraussetzung und Anwendung im Fach ${subj.name}.`) + '.',
+          explanation: 'Achte in der Klausur auf eine saubere Abgrenzung der Begriffe.',
+        },
+      ];
+
+      let created = fallbackCards;
+      try {
+        const aiReply = await queryAiWithFallback(prompt, subj, null, images);
+        if (aiReply) {
+          const match = aiReply.match(/\[[\s\S]*\]/);
+          if (match) {
+            const parsed = JSON.parse(match[0]);
+            if (Array.isArray(parsed) && parsed.length > 0 && parsed[0].front && parsed[0].back) {
+              created = parsed;
+            }
+          }
+        }
+      } catch (e) {
+        // Fallback wird verwendet
+      }
+
+      created.forEach((item, idx) => {
+        subj.cards.push({
+          id: 'c-' + Date.now() + '-' + idx,
+          front: item.front,
+          back: item.back,
+          explanation: item.explanation || '',
+          status: 'new',
+          intervalDays: 0,
+        });
+      });
+
+      document.getElementById('materialTextInput').value = '';
+      btn.disabled = false;
+      btn.textContent = 'Karteikarten daraus erstellen';
+
+      currentCardIndex = subj.cards.length - created.length;
+      isCardFlipped = false;
+      saveAppState();
+      closeMaterialModal();
+      switchStudyTab('cards');
+      showToast(`${created.length} Karteikarten erstellt.`, 'success');
+    }
+
+    async function generateExamsFromModal() {
+      const subj = getActiveSubject();
+      if (!subj) return;
+
+      const extraText = document.getElementById('materialTextInput').value.trim();
+      const { combinedText, images } = getSubjectMaterialsPayload(subj, extraText);
+
+      if (!combinedText && images.length === 0) {
+        showToast('Bitte lade zuerst eine PDF, ein Foto oder füge Text ein.', 'warning');
+        return;
+      }
+
+      const btn = document.getElementById('btnGenExamsFromModal');
+      btn.disabled = true;
+      btn.textContent = 'Erstelle Prüfungsaufgabe...';
+
+      await createExamTaskFromSubjectMaterials(subj, extraText);
+
+      document.getElementById('materialTextInput').value = '';
+      btn.disabled = false;
+      btn.textContent = 'Prüfungsaufgaben daraus erstellen';
+
+      currentExamIndex = subj.exams.length - 1;
+      stopAndResetTimer();
+      document.getElementById('examFeedbackCard').classList.add('hidden');
+      closeMaterialModal();
+      switchStudyTab('exams');
+      showToast('Neue Prüfungsaufgabe erstellt.', 'success');
+    }
+
+    async function createExamTaskFromSubjectMaterials(subj, extraText) {
+      const { combinedText, images } = getSubjectMaterialsPayload(subj, extraText);
+      const snippet = combinedText.slice(0, 14000);
+
+      const prompt = `Erstelle eine anspruchsvolle Universitäts-Prüfungsaufgabe (15 Punkte, 20 Minuten) für das Fach "${subj.name}" auf Basis dieser Unterlagen. Antworte NUR mit validem JSON: {"title":"...","prompt":"...","modelSolution":"...","keywords":["wort1","wort2","wort3","wort4"]}\n\n${snippet}`;
+
+      const topicHint = snippet
+        ? snippet.replace(/--- Seite \d+ ---/g, ' ').trim().slice(0, 130)
+        : `den Kerninhalten von ${subj.name}`;
+
+      let task = {
+        title: `Transfer- & Fallaufgabe ${subj.exams.length + 1} (${subj.name})`,
+        points: 15,
+        minutes: 20,
+        prompt: `Analysieren Sie folgenden Schwerpunkt aus Ihren Unterlagen („${topicHint}...“):\n\na) Stellen Sie die theoretischen Grundlagen und Voraussetzungen systematisch dar. (7 Punkte)\nb) Wenden Sie diese auf einen komplexen Grenz- oder Praxisfall an und begründen Sie Ihr Ergebnis strukturiert. (8 Punkte)`,
+        keywords: ['definition', 'voraussetzung', 'begründung', 'ergebnis'],
+        modelSolution: `a) Zunächst sind die zentralen Begriffe und Voraussetzungen im Fach ${subj.name} präzise zu definieren.\nb) Anschließend erfolgt die schrittweise Übertragung auf den konkreten Sachverhalt mit einem eindeutigen Gesamtergebnis.`,
+      };
+
+      try {
+        const raw = await queryAiWithFallback(prompt, subj, null, images);
+        if (raw) {
+          const match = raw.match(/\{[\s\S]*\}/);
+          if (match) {
+            const parsed = JSON.parse(match[0]);
+            if (parsed.title && parsed.prompt && parsed.modelSolution) {
+              task = {
+                title: parsed.title,
+                points: 15,
+                minutes: 20,
+                prompt: parsed.prompt,
+                keywords: Array.isArray(parsed.keywords) ? parsed.keywords : ['definition', 'herleitung', 'ergebnis'],
+                modelSolution: parsed.modelSolution,
+              };
+            }
+          }
+        }
+      } catch (e) {
+        // Fallback-Aufgabe wird verwendet
+      }
+
+      subj.exams.push({
+        id: 'ex-' + Date.now(),
+        ...task,
+        userAnswer: '',
+      });
+      saveAppState();
+    }
+
+    /**
+     * ============================================================================
+     * MODALS: NEUES FACH, EINSTELLUNGEN & BESTÄTIGUNGSDIALOG
+     * ============================================================================
+     */
+    function openNewSubjectModal() {
+      document.getElementById('subjDateInput').value = getFutureIsoDate(21);
+      document.getElementById('newSubjectModal').classList.remove('hidden');
+    }
+
+    function closeNewSubjectModal() {
+      document.getElementById('newSubjectModal').classList.add('hidden');
+    }
+
+    document.getElementById('newSubjectForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const name = document.getElementById('subjNameInput').value.trim();
+      const examDate = document.getElementById('subjDateInput').value;
+      const description = document.getElementById('subjDescInput').value.trim();
+      if (!name || !examDate) return;
+
+      const newSubj = {
+        id: 'subj-' + Date.now(),
+        isExample: false,
+        name,
+        examDate,
+        description,
+        materials: [],
+        cards: [],
+        exams: [],
+        chatHistory: [
+          {
+            role: 'assistant',
+            text: `Willkommen in **${name}**! Lade oben rechts unter „+ PDF / Foto / Stoff“ deine Unterlagen hoch oder stelle mir direkt eine Frage.`,
+          },
+        ],
+      };
+
+      appState.subjects.push(newSubj);
+      saveAppState();
+      document.getElementById('newSubjectForm').reset();
+      closeNewSubjectModal();
+      renderApp();
+      showToast(`Fach „${name}“ angelegt.`, 'success');
+    });
+
+    function openSettingsModal() {
+      document.getElementById('settingsProviderSelect').value = appState.apiProvider || 'gemini';
+      document.getElementById('settingsApiKeyInput').value = appState.apiKey || '';
+      updateSettingsStatusPill();
+      document.getElementById('settingsModal').classList.remove('hidden');
+    }
+
+    function closeSettingsModal() {
+      document.getElementById('settingsModal').classList.add('hidden');
+    }
+
+    function updateSettingsStatusPill() {
+      const hasKey = Boolean(appState.apiKey && appState.apiKey.trim().length > 8);
+      const pill = document.getElementById('settingsAiStatusPill');
+      if (hasKey) {
+        const label = appState.apiProvider === 'groq' ? 'Live-KI verbunden (Groq)' : 'Live-KI verbunden (Gemini)';
+        pill.textContent = label;
+      } else {
+        pill.textContent = 'Kostenloser Offline-Basismodus';
+      }
+    }
+
+    function saveSettings() {
+      appState.apiProvider = document.getElementById('settingsProviderSelect').value;
+      appState.apiKey = document.getElementById('settingsApiKeyInput').value.trim();
+      saveAppState();
+      updateSettingsStatusPill();
+      closeSettingsModal();
+      showToast(
+        appState.apiKey ? 'Live-KI erfolgreich gespeichert.' : 'Offline-Basismodus aktiv.',
+        'success'
+      );
+    }
+
+    function exportBackupJson() {
+      const payload = { ...appState, apiKey: '' };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `Smarti_Backup_${new Date().toISOString().split('T')[0]}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('Backup heruntergeladen.', 'success');
+    }
+
+    function importBackupJson(event) {
+      const file = event.target.files[0];
+      event.target.value = '';
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        try {
+          const imported = JSON.parse(e.target.result);
+          if (imported && Array.isArray(imported.subjects)) {
+            const currentKey = appState.apiKey;
+            const currentProvider = appState.apiProvider;
+            appState = imported;
+            if (!appState.apiKey) appState.apiKey = currentKey;
+            if (!appState.apiProvider) appState.apiProvider = currentProvider;
+            activeSubjectId = null;
+            saveAppState();
+            renderApp();
+            closeSettingsModal();
+            showToast('Lerndaten erfolgreich importiert.', 'success');
+          } else {
+            showToast('Ungültiges Dateiformat.', 'warning');
+          }
+        } catch (err) {
+          showToast('Datei konnte nicht gelesen werden.', 'warning');
+        }
+      };
+      reader.readAsText(file);
+    }
+
+    function openConfirmDialog(title, text, confirmLabel, onConfirm) {
+      document.getElementById('confirmModalTitle').textContent = title;
+      document.getElementById('confirmModalText').textContent = text;
+      const btn = document.getElementById('confirmModalActionBtn');
+      btn.textContent = confirmLabel;
+      btn.onclick = () => {
+        closeConfirmModal();
+        onConfirm();
+      };
+      document.getElementById('confirmModal').classList.remove('hidden');
+    }
+
+    function closeConfirmModal() {
+      document.getElementById('confirmModal').classList.add('hidden');
+    }
+
+    /**
+     * ============================================================================
+     * KI-API-ANBINDUNG (GOOGLE GEMINI INCL. VISION & GROQ) MIT OFFLINE-FALLBACK
+     * ============================================================================
+     */
+    async function queryAiWithFallback(userPrompt, subjectObj, fallbackText, images = []) {
+      const key = (appState.apiKey || '').trim();
+      if (!key) return fallbackText;
+
+      const sysInstruction = `Du bist ein erfahrener Universitätsprofessor für das Fach "${subjectObj.name}". ${
+        subjectObj.description ? 'Schwerpunkte: ' + subjectObj.description : ''
+      } Antworte präzise, klar strukturiert und verständlich auf Deutsch.`;
+
+      try {
+        if (appState.apiProvider === 'groq') {
+          const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${key}`,
+            },
+            body: JSON.stringify({
+              model: 'llama-3.3-70b-versatile',
+              messages: [
+                { role: 'system', content: sysInstruction },
+                { role: 'user', content: userPrompt },
+              ],
+              temperature: 0.35,
+            }),
+          });
+          if (!res.ok) throw new Error('Groq API Fehler');
+          const data = await res.json();
+          const reply = data?.choices?.[0]?.message?.content;
+          if (reply) return reply;
+        } else {
+          const parts = [{ text: userPrompt }];
+          if (Array.isArray(images) && images.length > 0) {
+            images.slice(0, 4).forEach((img) => {
+              if (img.dataUrl && img.dataUrl.includes(',')) {
+                parts.push({
+                  inline_data: {
+                    mime_type: img.mimeType || 'image/jpeg',
+                    data: img.dataUrl.split(',')[1],
+                  },
+                });
+              }
+            });
+          }
+
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`;
+          const res = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{ parts }],
+              systemInstruction: { parts: [{ text: sysInstruction }] },
+            }),
+          });
+          if (!res.ok) throw new Error('Gemini API Fehler');
+          const data = await res.json();
+          const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+          if (reply) return reply;
+        }
+      } catch (err) {
+        showToast('KI-Schlüssel konnte nicht erreicht werden – Basismodus genutzt.', 'warning');
+      }
+
+      return fallbackText;
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function formatCleanText(text) {
+      if (!text) return '';
+      return escapeHtml(text)
+        .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+        .replace(/\*(.*?)\*/g, '<em>$1</em>')
+        .replace(/\n/g, '<br/>');
+    }
+  </script>
+</body>
+</html>
